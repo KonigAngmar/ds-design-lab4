@@ -1,0 +1,105 @@
+version: '3.8'
+
+services:
+  config-server:
+    build: ./config-server
+    ports:
+      - "8003:8000"
+
+  hz1:
+    image: hazelcast/hazelcast:5.3
+    ports:
+      - "5701:5701"
+    environment:
+      - HZ_CLUSTERNAME=dev
+      - HZ_NETWORK_JOIN_MULTICAST_ENABLED=true
+      - HZ_NETWORK_JOIN_TCPIP_ENABLED=false
+  hz2:
+    image: hazelcast/hazelcast:5.3
+    ports:
+      - "5702:5701"
+    environment:
+      - HZ_CLUSTERNAME=dev
+      - HZ_NETWORK_JOIN_MULTICAST_ENABLED=true
+      - HZ_NETWORK_JOIN_TCPIP_ENABLED=false
+  hz3:
+    image: hazelcast/hazelcast:5.3
+    ports:
+      - "5703:5701"
+    environment:
+      - HZ_CLUSTERNAME=dev
+      - HZ_NETWORK_JOIN_MULTICAST_ENABLED=true
+      - HZ_NETWORK_JOIN_TCPIP_ENABLED=false
+
+  db:
+    image: postgres:15
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=counter_db
+    ports:
+      - "5432:5432"
+
+  counter-service:
+    build: ./counter-service
+    ports:
+      - "8002:8000"
+    environment:
+      - DB_HOST=db
+      - DB_USER=postgres
+      - DB_PASS=postgres
+      - DB_NAME=counter_db
+      - CONFIG_SERVER_URL=http://config-server:8000
+      - HAZELCAST_URLS=hz1:5701,hz2:5701,hz3:5701
+      - SERVICE_URL=http://counter-service:8000
+    depends_on:
+      - db
+      - config-server
+      - hz1
+
+  logging-service-1:
+    build: ./logging-service
+    ports:
+      - "8011:8000"
+    environment:
+      - HAZELCAST_URLS=hz1:5701,hz2:5701,hz3:5701
+      - CONFIG_SERVER_URL=http://config-server:8000
+      - SERVICE_URL=http://logging-service-1:8000
+    depends_on:
+      - config-server
+
+  logging-service-2:
+    build: ./logging-service
+    ports:
+      - "8012:8000"
+    environment:
+      - HAZELCAST_URLS=hz1:5701,hz2:5701,hz3:5701
+      - CONFIG_SERVER_URL=http://config-server:8000
+      - SERVICE_URL=http://logging-service-2:8000
+    depends_on:
+      - config-server
+
+  logging-service-3:
+    build: ./logging-service
+    ports:
+      - "8013:8000"
+    environment:
+      - HAZELCAST_URLS=hz1:5701,hz2:5701,hz3:5701
+      - CONFIG_SERVER_URL=http://config-server:8000
+      - SERVICE_URL=http://logging-service-3:8000
+    depends_on:
+      - config-server
+
+  facade-service:
+    build: ./facade-service
+    ports:
+      - "8000:8000"
+    environment:
+      - CONFIG_SERVER_URL=http://config-server:8000
+      - HAZELCAST_URLS=hz1:5701,hz2:5701,hz3:5701
+    depends_on:
+      - logging-service-1
+      - logging-service-2
+      - logging-service-3
+      - counter-service
+      - config-server
