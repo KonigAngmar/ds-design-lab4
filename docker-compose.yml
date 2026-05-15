@@ -1,0 +1,116 @@
+version: '3.8'
+
+services:
+  consul:
+    image: hashicorp/consul:1.15
+    ports:
+      - "8500:8500"
+      - "8600:8600/udp"
+    command: "agent -server -bootstrap-expect=1 -ui -client=0.0.0.0"
+
+  # Service to initialize Consul KV
+  consul-init:
+    image: hashicorp/consul:1.15
+    depends_on:
+      - consul
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        echo "Waiting for consul..."
+        until consul kv put config/hazelcast/urls "hz1:5701,hz2:5701,hz3:5701"; do sleep 2; done
+        consul kv put config/hazelcast/cluster "dev"
+        consul kv put config/mq/queue_name "counter_queue"
+        consul kv put config/mq/urls "hz1:5701,hz2:5701,hz3:5701"
+        echo "Consul KV initialized"
+
+  hz1:
+    image: hazelcast/hazelcast:5.3
+    ports:
+      - "5701:5701"
+    environment:
+      - HZ_CLUSTERNAME=dev
+      - HZ_NETWORK_JOIN_MULTICAST_ENABLED=true
+      - HZ_NETWORK_JOIN_TCPIP_ENABLED=false
+  hz2:
+    image: hazelcast/hazelcast:5.3
+    ports:
+      - "5702:5701"
+    environment:
+      - HZ_CLUSTERNAME=dev
+      - HZ_NETWORK_JOIN_MULTICAST_ENABLED=true
+      - HZ_NETWORK_JOIN_TCPIP_ENABLED=false
+  hz3:
+    image: hazelcast/hazelcast:5.3
+    ports:
+      - "5703:5701"
+    environment:
+      - HZ_CLUSTERNAME=dev
+      - HZ_NETWORK_JOIN_MULTICAST_ENABLED=true
+      - HZ_NETWORK_JOIN_TCPIP_ENABLED=false
+
+  db:
+    image: postgres:15
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=counter_db
+    ports:
+      - "5432:5432"
+
+  counter-service:
+    build: ./counter-service
+    environment:
+      - DB_HOST=db
+      - DB_USER=postgres
+      - DB_PASS=postgres
+      - DB_NAME=counter_db
+      - CONSUL_HOST=consul
+      - SERVICE_NAME=counter-service
+    depends_on:
+      - db
+      - consul
+      - consul-init
+      - hz1
+
+  logging-service-1:
+    build: ./logging-service
+    environment:
+      - CONSUL_HOST=consul
+      - SERVICE_NAME=logging-service
+    depends_on:
+      - consul
+      - consul-init
+
+  logging-service-2:
+    build: ./logging-service
+    environment:
+      - CONSUL_HOST=consul
+      - SERVICE_NAME=logging-service
+    depends_on:
+      - consul
+      - consul-init
+
+  logging-service-3:
+    build: ./logging-service
+    environment:
+      - CONSUL_HOST=consul
+      - SERVICE_NAME=logging-service
+    depends_on:
+      - consul
+      - consul-init
+
+  facade-service:
+    build: ./facade-service
+    ports:
+      - "8000:8000"
+    environment:
+      - CONSUL_HOST=consul
+      - SERVICE_NAME=facade-service
+    depends_on:
+      - logging-service-1
+      - logging-service-2
+      - logging-service-3
+      - counter-service
+      - consul
+      - consul-init
